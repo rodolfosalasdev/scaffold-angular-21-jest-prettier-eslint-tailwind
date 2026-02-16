@@ -46,9 +46,62 @@ replaceInFile('package.json', [
   ['"name": "salas-app"', `"name": "${kebabName}"`],
 ]);
 
-replaceInFile('angular.json', [
-  ['"salas-app"', `"${kebabName}"`],
-]);
+function updateAngularJsonProjectName() {
+  const fullPath = path.join(root, 'angular.json');
+  if (!fs.existsSync(fullPath)) {
+    console.warn('Arquivo não encontrado: angular.json');
+    return;
+  }
+
+  const raw = fs.readFileSync(fullPath, 'utf8');
+  let angularConfig;
+
+  try {
+    angularConfig = JSON.parse(raw);
+  } catch (err) {
+    console.error('Não foi possível fazer parse do angular.json como JSON.', err);
+    return;
+  }
+
+  if (!angularConfig.projects || typeof angularConfig.projects !== 'object') {
+    console.warn('angular.json não possui a chave "projects" esperada.');
+    return;
+  }
+
+  const projectNames = Object.keys(angularConfig.projects);
+  if (projectNames.length === 0) {
+    console.warn('Nenhum projeto encontrado em angular.json.');
+    return;
+  }
+
+  const oldName = projectNames[0];
+
+  // Rename da chave do projeto, se necessário
+  if (oldName !== kebabName && !angularConfig.projects[kebabName]) {
+    angularConfig.projects[kebabName] = angularConfig.projects[oldName];
+    delete angularConfig.projects[oldName];
+  }
+
+  const projectConfig = angularConfig.projects[kebabName] || angularConfig.projects[oldName];
+  const serveConfigs = projectConfig?.architect?.serve?.configurations;
+
+  if (serveConfigs && typeof serveConfigs === 'object') {
+    for (const configName of Object.keys(serveConfigs)) {
+      const config = serveConfigs[configName];
+      if (config && typeof config.buildTarget === 'string') {
+        const prefix = `${oldName}:`;
+        if (config.buildTarget.startsWith(prefix)) {
+          config.buildTarget = `${kebabName}:${config.buildTarget.slice(prefix.length)}`;
+        }
+      }
+    }
+  }
+
+  fs.writeFileSync(fullPath, JSON.stringify(angularConfig, null, 2) + '\n', 'utf8');
+  console.log('Atualizado: angular.json');
+}
+
+updateAngularJsonProjectName();
 
 replaceInFile('src/index.html', [
   ['<title>SalasApp</title>', `<title>${pascalName}</title>`],
